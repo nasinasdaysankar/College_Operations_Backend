@@ -449,4 +449,162 @@ export const academicRepo = {
     ).run(id, collegeId, academicYearId, semesterId, title.trim(), eventType, startDate, endDate, description);
     return sqliteDb.prepare(`SELECT * FROM academic_calendar_events WHERE id = ?`).get(id);
   },
+
+  // --- Academic Batches ---
+  async listBatches({ collegeId = '', programmeId = '', tenant = null } = {}) {
+    const { mode, pgPool, sqliteDb } = getDbConnection();
+    const isPg = mode === 'postgres';
+    const where = [];
+    const params = [];
+    const sc = scopeClause(tenant, 'b', params, isPg);
+    if (sc) where.push(sc);
+    if (collegeId) { params.push(collegeId); where.push(`b.college_id = ${isPg ? `$${params.length}` : '?'}`); }
+    if (programmeId) { params.push(programmeId); where.push(`b.programme_id = ${isPg ? `$${params.length}` : '?'}`); }
+    const sql = `
+      SELECT b.*, c.name AS college_name, c.code AS college_code,
+             p.name AS programme_name, p.code AS programme_code,
+             (SELECT COUNT(*) FROM academic_sections s WHERE s.batch_id = b.id) AS section_count,
+             (SELECT COUNT(*) FROM student_profiles sp WHERE sp.batch_id = b.id) AS student_count
+      FROM academic_batches b
+      JOIN colleges c ON b.college_id = c.id
+      JOIN programmes p ON b.programme_id = p.id
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY b.start_year DESC, b.name ASC
+    `;
+    const rows = isPg ? (await pgPool.query(sql, params)).rows : sqliteDb.prepare(sql).all(...params);
+    return rows.map((r) => ({ ...r, section_count: Number(r.section_count || 0), student_count: Number(r.student_count || 0) }));
+  },
+
+  async getBatchById(id) {
+    const { mode, pgPool, sqliteDb } = getDbConnection();
+    const row = mode === 'postgres'
+      ? (await pgPool.query(`SELECT * FROM academic_batches WHERE id = $1`, [id])).rows[0]
+      : sqliteDb.prepare(`SELECT * FROM academic_batches WHERE id = ?`).get(id);
+    return row || null;
+  },
+
+  async createBatch({ id, collegeId, programmeId, name, startYear, endYear, status = 'ACTIVE' }) {
+    const { mode, pgPool, sqliteDb } = getDbConnection();
+    const nowIso = new Date().toISOString();
+    if (mode === 'postgres') {
+      const { rows } = await pgPool.query(
+        `INSERT INTO academic_batches (id, college_id, programme_id, name, start_year, end_year, status, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8) RETURNING *`,
+        [id, collegeId, programmeId, name.trim(), Number(startYear), Number(endYear), status, nowIso]
+      );
+      return rows[0];
+    }
+    sqliteDb.prepare(
+      `INSERT INTO academic_batches (id, college_id, programme_id, name, start_year, end_year, status, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?)`
+    ).run(id, collegeId, programmeId, name.trim(), Number(startYear), Number(endYear), status, nowIso, nowIso);
+    return this.getBatchById(id);
+  },
+
+  async updateBatch(id, { name, startYear, endYear, status }) {
+    const cur = await this.getBatchById(id);
+    if (!cur) return null;
+    const nextName = name !== undefined ? name.trim() : cur.name;
+    const nextStart = startYear !== undefined ? Number(startYear) : cur.start_year;
+    const nextEnd = endYear !== undefined ? Number(endYear) : cur.end_year;
+    const nextStatus = status !== undefined ? status : cur.status;
+    const nowIso = new Date().toISOString();
+    const { mode, pgPool, sqliteDb } = getDbConnection();
+    if (mode === 'postgres') {
+      const { rows } = await pgPool.query(
+        `UPDATE academic_batches SET name=$1, start_year=$2, end_year=$3, status=$4, updated_at=$5 WHERE id=$6 RETURNING *`,
+        [nextName, nextStart, nextEnd, nextStatus, nowIso, id]
+      );
+      return rows[0];
+    }
+    sqliteDb.prepare(
+      `UPDATE academic_batches SET name=?, start_year=?, end_year=?, status=?, updated_at=? WHERE id=?`
+    ).run(nextName, nextStart, nextEnd, nextStatus, nowIso, id);
+    return this.getBatchById(id);
+  },
+
+  // --- Academic Sections ---
+  async listSections({ collegeId = '', departmentId = '', programmeId = '', batchId = '', tenant = null } = {}) {
+    const { mode, pgPool, sqliteDb } = getDbConnection();
+    const isPg = mode === 'postgres';
+    const where = [];
+    const params = [];
+    const sc = scopeClause(tenant, 's', params, isPg);
+    if (sc) where.push(sc);
+    if (tenant?.scope === 'department' && tenant.departmentId) {
+      params.push(tenant.departmentId);
+      where.push(`s.department_id = ${isPg ? `$${params.length}` : '?'}`);
+    } else if (departmentId) {
+      params.push(departmentId);
+      where.push(`s.department_id = ${isPg ? `$${params.length}` : '?'}`);
+    }
+    if (collegeId) { params.push(collegeId); where.push(`s.college_id = ${isPg ? `$${params.length}` : '?'}`); }
+    if (programmeId) { params.push(programmeId); where.push(`s.programme_id = ${isPg ? `$${params.length}` : '?'}`); }
+    if (batchId) { params.push(batchId); where.push(`s.batch_id = ${isPg ? `$${params.length}` : '?'}`); }
+    const sql = `
+      SELECT s.*, c.name AS college_name, d.name AS department_name,
+             p.name AS programme_name, p.code AS programme_code,
+             b.name AS batch_name, sem.name AS semester_name,
+             (SELECT COUNT(*) FROM student_profiles sp WHERE sp.section_id = s.id) AS student_count
+      FROM academic_sections s
+      JOIN colleges c ON s.college_id = c.id
+      JOIN programmes p ON s.programme_id = p.id
+      JOIN academic_batches b ON s.batch_id = b.id
+      LEFT JOIN departments d ON s.department_id = d.id
+      LEFT JOIN semesters sem ON s.semester_id = sem.id
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      ORDER BY b.start_year DESC, s.name ASC
+    `;
+    const rows = isPg ? (await pgPool.query(sql, params)).rows : sqliteDb.prepare(sql).all(...params);
+    return rows.map((r) => ({ ...r, capacity: Number(r.capacity || 0), student_count: Number(r.student_count || 0) }));
+  },
+
+  async getSectionById(id) {
+    const { mode, pgPool, sqliteDb } = getDbConnection();
+    const row = mode === 'postgres'
+      ? (await pgPool.query(`SELECT * FROM academic_sections WHERE id = $1`, [id])).rows[0]
+      : sqliteDb.prepare(`SELECT * FROM academic_sections WHERE id = ?`).get(id);
+    return row || null;
+  },
+
+  async createSection({ id, collegeId, departmentId = null, programmeId, batchId, semesterId = null, name, capacity = 60, status = 'ACTIVE' }) {
+    const { mode, pgPool, sqliteDb } = getDbConnection();
+    const nowIso = new Date().toISOString();
+    if (mode === 'postgres') {
+      const { rows } = await pgPool.query(
+        `INSERT INTO academic_sections (id, college_id, department_id, programme_id, batch_id, semester_id, name, capacity, status, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) RETURNING *`,
+        [id, collegeId, departmentId, programmeId, batchId, semesterId, name.trim(), Number(capacity), status, nowIso]
+      );
+      return rows[0];
+    }
+    sqliteDb.prepare(
+      `INSERT INTO academic_sections (id, college_id, department_id, programme_id, batch_id, semester_id, name, capacity, status, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+    ).run(id, collegeId, departmentId, programmeId, batchId, semesterId, name.trim(), Number(capacity), status, nowIso, nowIso);
+    return this.getSectionById(id);
+  },
+
+  async updateSection(id, { departmentId, semesterId, name, capacity, status }) {
+    const cur = await this.getSectionById(id);
+    if (!cur) return null;
+    const nextDept = departmentId !== undefined ? departmentId : cur.department_id;
+    const nextSem = semesterId !== undefined ? semesterId : cur.semester_id;
+    const nextName = name !== undefined ? name.trim() : cur.name;
+    const nextCap = capacity !== undefined ? Number(capacity) : cur.capacity;
+    const nextStatus = status !== undefined ? status : cur.status;
+    const nowIso = new Date().toISOString();
+    const { mode, pgPool, sqliteDb } = getDbConnection();
+    if (mode === 'postgres') {
+      const { rows } = await pgPool.query(
+        `UPDATE academic_sections SET department_id=$1, semester_id=$2, name=$3, capacity=$4, status=$5, updated_at=$6 WHERE id=$7 RETURNING *`,
+        [nextDept, nextSem, nextName, nextCap, nextStatus, nowIso, id]
+      );
+      return rows[0];
+    }
+    sqliteDb.prepare(
+      `UPDATE academic_sections SET department_id=?, semester_id=?, name=?, capacity=?, status=?, updated_at=? WHERE id=?`
+    ).run(nextDept, nextSem, nextName, nextCap, nextStatus, nowIso, id);
+    return this.getSectionById(id);
+  },
 };

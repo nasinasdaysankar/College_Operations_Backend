@@ -429,4 +429,178 @@ export async function registerAdminAcademicRoutes(fastify) {
     });
     return reply.code(201).send(created);
   });
+
+  // --- Academic Batches ---
+  const batchViewGuard = [requireAuth, requirePermission('academic.batches.view')];
+  const batchManageGuard = [requireAuth, requirePermission('academic.batches.manage')];
+
+  fastify.get('/api/v1/admin/academic/batches', { preHandler: batchViewGuard }, async (request) => {
+    const { collegeId = '', programmeId = '' } = request.query || {};
+    if (collegeId && !assertCollegeAccess(request.auth, collegeId)) return [];
+    return academicRepo.listBatches({ collegeId, programmeId, tenant: request.auth.tenant });
+  });
+
+  fastify.post('/api/v1/admin/academic/batches', { preHandler: batchManageGuard }, async (request, reply) => {
+    const { collegeId: reqCol, programmeId, name, startYear, endYear, status = 'ACTIVE' } = request.body || {};
+    const collegeId = resolveCollegeId(request.auth, reqCol);
+    const sy = Number(startYear);
+    const ey = Number(endYear);
+    if (!collegeId || !programmeId || !name?.trim() || !Number.isInteger(sy) || !Number.isInteger(ey) || ey <= sy || sy < 1990 || ey > 2100) {
+      return reply.code(400).send({ error: 'collegeId, programmeId, name, and valid startYear < endYear are required' });
+    }
+    const prog = await academicRepo.getProgrammeById(programmeId);
+    if (!prog || prog.college_id !== collegeId) {
+      return reply.code(400).send({ error: 'Programme does not belong to the selected college' });
+    }
+    const id = crypto.randomUUID();
+    try {
+      const created = await academicRepo.createBatch({ id, collegeId, programmeId, name, startYear: sy, endYear: ey, status });
+      await db.logAudit({
+        id: crypto.randomUUID(),
+        actorId: request.auth.user.id,
+        userName: request.auth.user.fullName,
+        userRole: request.auth.user.role,
+        collegeId,
+        action: 'ACADEMIC_BATCH_CREATED',
+        entityType: 'academic_batch',
+        entityId: id,
+        ipAddress: request.ip,
+        details: { name: created.name, programmeId, startYear: sy, endYear: ey },
+      });
+      return reply.code(201).send(created);
+    } catch (err) {
+      if (String(err.message).toLowerCase().includes('unique')) {
+        return reply.code(409).send({ error: `Batch '${name}' already exists for this programme` });
+      }
+      throw err;
+    }
+  });
+
+  fastify.put('/api/v1/admin/academic/batches/:id', { preHandler: batchManageGuard }, async (request, reply) => {
+    const existing = await academicRepo.getBatchById(request.params.id);
+    if (!existing) return reply.code(404).send({ error: 'Batch not found' });
+    if (!assertCollegeAccess(request.auth, existing.college_id)) {
+      return reply.code(403).send({ error: 'Forbidden' });
+    }
+    const { name, startYear, endYear, status } = request.body || {};
+    const sy = startYear !== undefined ? Number(startYear) : existing.start_year;
+    const ey = endYear !== undefined ? Number(endYear) : existing.end_year;
+    if (!Number.isInteger(sy) || !Number.isInteger(ey) || ey <= sy) {
+      return reply.code(400).send({ error: 'Invalid startYear / endYear range' });
+    }
+    try {
+      const updated = await academicRepo.updateBatch(existing.id, { name, startYear: sy, endYear: ey, status });
+      await db.logAudit({
+        id: crypto.randomUUID(),
+        actorId: request.auth.user.id,
+        userName: request.auth.user.fullName,
+        userRole: request.auth.user.role,
+        collegeId: existing.college_id,
+        action: 'ACADEMIC_BATCH_UPDATED',
+        entityType: 'academic_batch',
+        entityId: existing.id,
+        ipAddress: request.ip,
+        details: { name: updated.name, status: updated.status },
+      });
+      return updated;
+    } catch (err) {
+      if (String(err.message).toLowerCase().includes('unique')) {
+        return reply.code(409).send({ error: 'A batch with this name already exists for this programme' });
+      }
+      throw err;
+    }
+  });
+
+  // --- Academic Sections ---
+  const sectionViewGuard = [requireAuth, requirePermission('academic.sections.view')];
+  const sectionManageGuard = [requireAuth, requirePermission('academic.sections.manage')];
+
+  fastify.get('/api/v1/admin/academic/sections', { preHandler: sectionViewGuard }, async (request) => {
+    const { collegeId = '', departmentId = '', programmeId = '', batchId = '' } = request.query || {};
+    if (collegeId && !assertCollegeAccess(request.auth, collegeId)) return [];
+    return academicRepo.listSections({ collegeId, departmentId, programmeId, batchId, tenant: request.auth.tenant });
+  });
+
+  fastify.post('/api/v1/admin/academic/sections', { preHandler: sectionManageGuard }, async (request, reply) => {
+    const { collegeId: reqCol, departmentId = null, programmeId, batchId, semesterId = null, name, capacity = 60, status = 'ACTIVE' } = request.body || {};
+    const collegeId = resolveCollegeId(request.auth, reqCol);
+    const cap = Number(capacity);
+    if (!collegeId || !programmeId || !batchId || !name?.trim() || !Number.isInteger(cap) || cap < 1 || cap > 1000) {
+      return reply.code(400).send({ error: 'collegeId, programmeId, batchId, name, and valid capacity (1-1000) are required' });
+    }
+    const batch = await academicRepo.getBatchById(batchId);
+    if (!batch || batch.college_id !== collegeId || batch.programme_id !== programmeId) {
+      return reply.code(400).send({ error: 'Batch does not belong to the selected college and programme' });
+    }
+    if (departmentId) {
+      const dept = await db.getDepartmentById(departmentId);
+      if (!dept || dept.college_id !== collegeId) {
+        return reply.code(400).send({ error: 'Department does not belong to the selected college' });
+      }
+    }
+    if (semesterId) {
+      const sem = await academicRepo.getSemesterById(semesterId);
+      if (!sem || sem.college_id !== collegeId) {
+        return reply.code(400).send({ error: 'Semester does not belong to the selected college' });
+      }
+    }
+
+    const id = crypto.randomUUID();
+    try {
+      const created = await academicRepo.createSection({ id, collegeId, departmentId, programmeId, batchId, semesterId, name, capacity: cap, status });
+      await db.logAudit({
+        id: crypto.randomUUID(),
+        actorId: request.auth.user.id,
+        userName: request.auth.user.fullName,
+        userRole: request.auth.user.role,
+        collegeId,
+        departmentId,
+        action: 'ACADEMIC_SECTION_CREATED',
+        entityType: 'academic_section',
+        entityId: id,
+        ipAddress: request.ip,
+        details: { name: created.name, batchId, capacity: cap },
+      });
+      return reply.code(201).send(created);
+    } catch (err) {
+      if (String(err.message).toLowerCase().includes('unique')) {
+        return reply.code(409).send({ error: `Section '${name}' already exists in this batch` });
+      }
+      throw err;
+    }
+  });
+
+  fastify.put('/api/v1/admin/academic/sections/:id', { preHandler: sectionManageGuard }, async (request, reply) => {
+    const existing = await academicRepo.getSectionById(request.params.id);
+    if (!existing) return reply.code(404).send({ error: 'Section not found' });
+    if (!assertCollegeAccess(request.auth, existing.college_id)) {
+      return reply.code(403).send({ error: 'Forbidden' });
+    }
+    const { departmentId, semesterId, name, capacity, status } = request.body || {};
+    if (capacity !== undefined && (!Number.isInteger(Number(capacity)) || Number(capacity) < 1 || Number(capacity) > 1000)) {
+      return reply.code(400).send({ error: 'Capacity must be between 1 and 1000' });
+    }
+    try {
+      const updated = await academicRepo.updateSection(existing.id, { departmentId, semesterId, name, capacity, status });
+      await db.logAudit({
+        id: crypto.randomUUID(),
+        actorId: request.auth.user.id,
+        userName: request.auth.user.fullName,
+        userRole: request.auth.user.role,
+        collegeId: existing.college_id,
+        departmentId: updated.department_id,
+        action: 'ACADEMIC_SECTION_UPDATED',
+        entityType: 'academic_section',
+        entityId: existing.id,
+        ipAddress: request.ip,
+        details: { name: updated.name, capacity: updated.capacity, status: updated.status },
+      });
+      return updated;
+    } catch (err) {
+      if (String(err.message).toLowerCase().includes('unique')) {
+        return reply.code(409).send({ error: 'A section with this name already exists in this batch' });
+      }
+      throw err;
+    }
+  });
 }

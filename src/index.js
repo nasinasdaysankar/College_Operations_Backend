@@ -31,6 +31,7 @@ import { registerAdminNotificationsRoutes } from './routes/adminNotificationsRou
 import { registerAdminSecurityRoutes } from './routes/adminSecurityRoutes.js';
 import { registerAdminDocumentCategoriesRoutes } from './routes/adminDocumentCategoriesRoutes.js';
 import { registerAdminOcrRoutes } from './routes/adminOcrRoutes.js';
+import { registerAdminStudentsRoutes } from './routes/adminStudentsRoutes.js';
 import { registerAdminUsersRoutes } from './routes/adminUsersRoutes.js';
 import { registerAuthRoutes } from './routes/authRoutes.js';
 import { registerFoldersRoutes } from './routes/foldersRoutes.js';
@@ -108,6 +109,7 @@ export async function buildApp({ startEmbeddedWorker = true } = {}) {
   await registerAdminSecurityRoutes(fastify);
   await registerAdminNotificationsRoutes(fastify);
   await registerAdminAuditLogsRoutes(fastify);
+  await registerAdminStudentsRoutes(fastify);
   await registerFoldersRoutes(fastify);
 
   // Protected queue metrics

@@ -543,3 +543,57 @@ CREATE INDEX IF NOT EXISTS idx_notif_recip_college ON notification_recipients(co
 CREATE INDEX IF NOT EXISTS idx_notif_attempts_notif ON notification_delivery_attempts(notification_id);
 CREATE INDEX IF NOT EXISTS idx_notif_attempts_recip ON notification_delivery_attempts(recipient_id);
 CREATE INDEX IF NOT EXISTS idx_notif_templates_college ON notification_templates(college_id, is_active);
+
+-- Student Management, Academic Batches & Sections (Student Module Phase 1)
+CREATE TABLE IF NOT EXISTS academic_batches (
+  id TEXT PRIMARY KEY,
+  college_id TEXT NOT NULL REFERENCES colleges(id) ON DELETE CASCADE,
+  programme_id TEXT NOT NULL REFERENCES programmes(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  start_year INTEGER NOT NULL,
+  end_year INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(college_id, programme_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS academic_sections (
+  id TEXT PRIMARY KEY,
+  college_id TEXT NOT NULL REFERENCES colleges(id) ON DELETE CASCADE,
+  department_id TEXT REFERENCES departments(id) ON DELETE SET NULL,
+  programme_id TEXT NOT NULL REFERENCES programmes(id) ON DELETE CASCADE,
+  batch_id TEXT NOT NULL REFERENCES academic_batches(id) ON DELETE CASCADE,
+  semester_id TEXT REFERENCES semesters(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  capacity INTEGER NOT NULL DEFAULT 60,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(batch_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS student_profiles (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  college_id TEXT NOT NULL REFERENCES colleges(id) ON DELETE CASCADE,
+  department_id TEXT REFERENCES departments(id) ON DELETE SET NULL,
+  programme_id TEXT REFERENCES programmes(id) ON DELETE SET NULL,
+  specialization_id TEXT REFERENCES specializations(id) ON DELETE SET NULL,
+  batch_id TEXT REFERENCES academic_batches(id) ON DELETE SET NULL,
+  section_id TEXT REFERENCES academic_sections(id) ON DELETE SET NULL,
+  current_semester_id TEXT REFERENCES semesters(id) ON DELETE SET NULL,
+  regulation_id TEXT REFERENCES academic_regulations(id) ON DELETE SET NULL,
+  usn_roll_number TEXT NOT NULL,
+  admission_year INTEGER,
+  enrollment_status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(college_id, usn_roll_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_acad_batches_college ON academic_batches(college_id, programme_id);
+CREATE INDEX IF NOT EXISTS idx_acad_sections_batch ON academic_sections(batch_id);
+CREATE INDEX IF NOT EXISTS idx_acad_sections_college ON academic_sections(college_id, department_id);
+CREATE INDEX IF NOT EXISTS idx_student_profiles_college ON student_profiles(college_id, department_id);
+CREATE INDEX IF NOT EXISTS idx_student_profiles_batch_sec ON student_profiles(batch_id, section_id);

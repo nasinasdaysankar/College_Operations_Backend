@@ -65,6 +65,13 @@ export const PERMISSIONS_SEED = [
   { id: 'perm_notif_hist_view', name: 'notifications.history.view', description: 'View notification delivery history and attempts', module: 'notifications', action: 'history_view' },
   { id: 'perm_notif_retry', name: 'notifications.retry', description: 'Retry failed notification deliveries', module: 'notifications', action: 'retry' },
   { id: 'perm_notif_pref_manage', name: 'notifications.preferences.manage', description: 'Manage own notification preferences', module: 'notifications', action: 'preferences_manage' },
+  { id: 'perm_students_view', name: 'students.view', description: 'View student directory and profiles', module: 'students', action: 'view' },
+  { id: 'perm_students_manage', name: 'students.manage', description: 'Create, edit, and manage student profiles', module: 'students', action: 'manage' },
+  { id: 'perm_students_import', name: 'students.import', description: 'Bulk import students via CSV/XLSX', module: 'students', action: 'import' },
+  { id: 'perm_acad_batches_view', name: 'academic.batches.view', description: 'View academic batches', module: 'academic', action: 'batches_view' },
+  { id: 'perm_acad_batches_manage', name: 'academic.batches.manage', description: 'Create and edit academic batches', module: 'academic', action: 'batches_manage' },
+  { id: 'perm_acad_sections_view', name: 'academic.sections.view', description: 'View academic sections', module: 'academic', action: 'sections_view' },
+  { id: 'perm_acad_sections_manage', name: 'academic.sections.manage', description: 'Create and edit academic sections', module: 'academic', action: 'sections_manage' },
 ];
 
 export const ROLE_PERMISSION_MAP = {
@@ -81,11 +88,15 @@ export const ROLE_PERMISSION_MAP = {
     'notifications.view', 'notifications.manage', 'notifications.send',
     'notifications.templates.view', 'notifications.templates.manage',
     'notifications.history.view', 'notifications.retry', 'notifications.preferences.manage',
+    'students.view', 'students.manage', 'students.import',
+    'academic.batches.view', 'academic.batches.manage',
+    'academic.sections.view', 'academic.sections.manage',
   ],
   PRINCIPAL: [
     'documents.view', 'documents.download', 'documents.archive.view', 'documents.categories.view', 'documents.taxonomy.view', 'folders.view', 'ocr.view',
     'projects.view', 'coding.view', 'reports.view', 'naac.view',
     'users.view', 'colleges.view', 'departments.view', 'academic.view', 'audit_logs.view', 'audit_logs.export',
+    'students.view', 'academic.batches.view', 'academic.sections.view',
     'notifications.view', 'notifications.send', 'notifications.templates.view', 'notifications.history.view', 'notifications.preferences.manage',
   ],
   HOD: [
@@ -94,6 +105,7 @@ export const ROLE_PERMISSION_MAP = {
     'documents.categories.view', 'documents.taxonomy.view',
     'folders.view', 'folders.create', 'folders.update', 'ocr.view', 'ocr.manage', 'ocr.retry',
     'projects.view', 'coding.view', 'reports.view', 'naac.view', 'departments.view', 'academic.view',
+    'students.view', 'academic.batches.view', 'academic.sections.view',
     'notifications.view', 'notifications.manage', 'notifications.send', 'notifications.templates.view', 'notifications.history.view', 'notifications.preferences.manage',
   ],
   FACULTY: [
