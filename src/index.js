@@ -63,10 +63,14 @@ export async function buildApp({ startEmbeddedWorker = true } = {}) {
   await fastify.register(cors, {
     credentials: true,
     origin(origin, cb) {
-      if (!origin || config.corsAllowedOrigins.includes(origin)) {
+      if (
+        !origin ||
+        config.corsAllowedOrigins.includes(origin) ||
+        /^https:\/\/college-academic-operations(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(origin)
+      ) {
         cb(null, true);
       } else {
-        cb(new Error('CORS origin not allowed'), false);
+        cb(null, false);
       }
     },
   });
